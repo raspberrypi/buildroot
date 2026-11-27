@@ -1,0 +1,9 @@
+[Unit]
+Description=Flush idle mass storage gadget drives
+
+[Service]
+ExecStart=/usr/local/bin/mass-storage-flush
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

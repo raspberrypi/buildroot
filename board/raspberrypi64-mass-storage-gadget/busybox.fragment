@@ -1,0 +1,3 @@
+# sync FILE fsyncs the file, which for a block device also flushes the
+# drive cache. mass-storage-flush uses this.
+CONFIG_FEATURE_SYNC_FANCY=y

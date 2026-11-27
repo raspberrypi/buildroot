@@ -1,0 +1,102 @@
+#!/bin/bash
+#
+# Flush the drives exported by the mass-storage gadget when they go idle.
+#
+# The gadget writes through the page cache and only flushes when the host
+# sends SYNCHRONIZE CACHE or releases a removable drive. If the host does
+# neither, the end of an image can still be in RAM, or in the volatile write
+# cache of the drive, when the user removes the power. Once a drive has seen
+# no writes for one poll interval, write out its dirty pages, send it a cache
+# flush and drop its page cache so that a read back by the host comes from
+# the drive and not from RAM.
+#
+# The poll loop uses shell built-ins so that it does not start a process
+# every interval.
+
+POLL_SECS=0.2
+LUN_FILES='/sys/kernel/config/usb_gadget/*/functions/mass_storage.*/lun.*/file'
+
+shopt -s nullglob
+
+# Nothing is written to this pipe, so a read from it with a timeout is a
+# sleep which does not need the external sleep command.
+exec {sleep_fd}<> <(:)
+
+# Sectors written to each drive at the last poll
+declare -A last
+# Drives which have been written since they were last flushed
+declare -A pending
+
+# Sets devs to the block devices which are currently backing a LUN.
+exported() {
+	local f dev
+	local -A seen=()
+
+	devs=()
+	for f in ${LUN_FILES}; do
+		{ read -r dev < "${f}"; } 2> /dev/null || continue
+		[[ "${dev}" == /dev/* && -b "${dev}" ]] || continue
+		[ -z "${seen[${dev}]}" ] || continue
+		seen[${dev}]=1
+		devs+=("${dev}")
+	done
+}
+
+# Sets written to the number of sectors written to the drive.
+sectors_written() {
+	local stat
+
+	{ read -r -a stat < "/sys/class/block/${1##*/}/stat"; } 2> /dev/null || \
+		return 1
+	written="${stat[6]}"
+}
+
+# True if any pages are dirty or being written back.
+dirty() {
+	local key kb rest total=0
+
+	while read -r key kb rest; do
+		case "${key}" in
+		Dirty:|Writeback:) total=$((total + kb)) ;;
+		esac
+	done < /proc/meminfo
+	[ "${total}" -gt 0 ]
+}
+
+# sync fsyncs the device, which writes out its dirty pages and flushes the
+# drive cache. --flushbufs then drops its page cache.
+flush() {
+	sync "$1" && blockdev --flushbufs "$1"
+}
+
+forget() {
+	unset "last[$1]" "pending[$1]"
+}
+
+while true; do
+	read -r -t "${POLL_SECS}" -u "${sleep_fd}"
+	is_dirty=false
+	dirty && is_dirty=true
+	exported
+	for dev in "${devs[@]}"; do
+		if ! sectors_written "${dev}"; then
+			forget "${dev}"
+			continue
+		fi
+		if [ "${written}" != "${last[${dev}]}" ]; then
+			# Still being written (or first seen): wait for it to settle.
+			[ -z "${last[${dev}]}" ] || pending[${dev}]=1
+			last[${dev}]="${written}"
+			continue
+		fi
+		if ${is_dirty} || [ -n "${pending[${dev}]}" ]; then
+			if flush "${dev}" && sectors_written "${dev}"; then
+				last[${dev}]="${written}"
+				unset "pending[${dev}]"
+			else
+				echo "${dev}: flush failed"
+				forget "${dev}"
+			fi
+		fi
+	done
+done
