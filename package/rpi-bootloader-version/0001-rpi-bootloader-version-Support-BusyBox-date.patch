@@ -1,0 +1,32 @@
+From ade01b6d50ffdd33856ae79084184f9bdb27f988 Mon Sep 17 00:00:00 2001
+From: Tim Gover <tim.gover@raspberrypi.com>
+Date: Sun, 29 Nov 2026 10:57:08 +0000
+Subject: [PATCH] rpi-bootloader-version: Support BusyBox date
+
+BusyBox date rejects the YYYY/MM/DD build date in the version marker, so
+reading the version from an EEPROM image fails with "not a valid build
+date". Pass the date as YYYY-MM-DD, which GNU and BusyBox date both
+accept.
+
+Upstream: not yet submitted
+
+Signed-off-by: Tim Gover <tim.gover@raspberrypi.com>
+---
+ rpi-bootloader-version | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/rpi-bootloader-version b/rpi-bootloader-version
+index c95025b..4dcffe5 100644
+--- a/rpi-bootloader-version
++++ b/rpi-bootloader-version
+@@ -152,7 +152,9 @@ printVersionBlock() {
+    [ -z "${label}" ] || echo "${label}"
+    echo "${build_date} ${build_time}"
+    echo "version ${git_hash} ($(buildVariant "${variant}"))"
+-   build_ts=$(date -u -d "${build_date} ${build_time}" "+%s" 2>/dev/null) ||
++   # BusyBox date does not accept YYYY/MM/DD but GNU and BusyBox both accept
++   # YYYY-MM-DD.
++   build_ts=$(date -u -d "$(echo "${build_date}" | tr / -) ${build_time}" "+%s" 2>/dev/null) ||
+       die "${build_date} ${build_time}: not a valid build date."
+    echo "timestamp ${build_ts}"
+    echo "chip ${chip}"
