@@ -74,6 +74,7 @@ for dev in mmcblk0 nvme0n1 sda sdb sdc sdd; do
       echo 0 > functions/mass_storage.usb${id}/lun.0/cdrom
       echo 0 > functions/mass_storage.usb${id}/lun.0/ro
       echo 0 > functions/mass_storage.usb${id}/lun.0/nofua
+      echo 0 > functions/mass_storage.usb${id}/lun.0/removable
       echo /dev/${dev} > functions/mass_storage.usb${id}/lun.0/file
       echo "${dev}" > functions/mass_storage.usb${id}/lun.0/inquiry_string
       ln -s functions/mass_storage.usb${id} configs/c.1/
